@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>달과 바다 관측소</title>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+:root{
+  --bg:#08111f; --panel:#101d33; --panel2:#16274433; --line:#24385a; --text:#e6eefb; --muted:#8fa3c2;
+  --accent:#4cc9f0; --moon:#f5d48a; --safe:#2ecc71; --caution:#f1c40f; --danger:#ff4d4d; --closed:#5b7cfa;
+}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,#1a2c55 0%,var(--bg) 60%);background-color:var(--bg);color:var(--text);
+  font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;font-size:15px;line-height:1.5}
+header{padding:14px 16px 0;max-width:1280px;margin:0 auto}
+h1{font-size:20px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+h1 small{font-size:13px;color:var(--muted);font-weight:400}
+h2{font-size:16px;margin:0 0 10px}
+h3{font-size:14px;margin:0 0 6px;color:var(--muted);font-weight:600}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.bar label{color:var(--muted);font-size:13px}
+input,select,button,textarea{font:inherit;color:var(--text);background:#0c1729;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+input[type=range]{padding:0;width:100%;accent-color:var(--accent)}
+input[type=checkbox]{accent-color:var(--accent)}
+button{cursor:pointer;background:#17325a}
+button:hover{border-color:var(--accent)}
+button.primary{background:#1d6fa5;border-color:#1d6fa5}
+button.warn{background:#7a2a2a;border-color:#a33}
+textarea{width:100%;min-height:90px;font-family:ui-monospace,monospace;font-size:12px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#0c1729;border:1px solid var(--line);font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%;background:#666}
+.dot.on{background:var(--safe)} .dot.wait{background:var(--caution)} .dot.off{background:var(--danger)}
+nav{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-top:6px}
+nav button{border:none;border-bottom:3px solid transparent;border-radius:0;background:none;padding:10px 12px;white-space:nowrap;color:var(--muted)}
+nav button.active{color:var(--text);border-bottom-color:var(--accent)}
+main{max-width:1280px;margin:0 auto;padding:16px}
+.tab{display:none}.tab.active{display:block}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.g4{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.status{border-width:2px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.status .big{font-size:30px;font-weight:800}
+.status .icon{font-size:52px;line-height:1}
+.lv-safe{border-color:var(--safe)} .lv-safe .big{color:var(--safe)}
+.lv-caution{border-color:var(--caution)} .lv-caution .big{color:var(--caution)}
+.lv-danger{border-color:var(--danger);animation:pulse 1s infinite} .lv-danger .big{color:var(--danger)}
+.lv-closed{border-color:var(--closed)} .lv-closed .big{color:var(--closed)}
+@keyframes pulse{50%{box-shadow:0 0 24px #ff4d4d88}}
+.metric{font-size:26px;font-weight:700}
+.metric small{font-size:13px;color:var(--muted);font-weight:400;margin-left:4px}
+.muted{color:var(--muted);font-size:13px}
+canvas{width:100%;display:block;border-radius:10px;background:#0a1426}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row>label{min-width:120px;color:var(--muted);font-size:13px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
+.kv span:nth-child(odd){color:var(--muted)}
+.swatch{width:26px;height:26px;border-radius:6px;border:1px solid var(--line);display:inline-block;vertical-align:middle}
+.oled{background:#000;color:#7df;font-family:ui-monospace,monospace;padding:8px;border-radius:6px;font-size:13px;white-space:pre;min-height:84px}
+.day{display:flex;flex-direction:column;gap:6px}
+.day .head{display:flex;justify-content:space-between;align-items:baseline}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;background:#1f3357;margin:2px 4px 2px 0}
+.badge.gold{background:#5a4a1d;color:var(--moon)}
+.act{font-size:13.5px;padding:6px 8px;border-radius:8px;background:#0c1729}
+.stars{color:var(--moon);letter-spacing:1px}
+details{background:#0c1729;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:6px 0}
+summary{cursor:pointer;font-weight:600}
+#log{font-family:ui-monospace,monospace;font-size:12px;max-height:220px;overflow:auto;white-space:pre-wrap;background:#050b16;padding:8px;border-radius:8px}
+.note{border-left:3px solid var(--accent);padding:6px 10px;background:#0c1729;border-radius:0 8px 8px 0;font-size:13.5px;margin:8px 0}
+.err{color:#ff8a8a}
+.ok{color:#7dffb2}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:4px}
+@media (max-width:600px){.status .big{font-size:24px}.status .icon{font-size:40px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🌕🌊 달과 바다 관측소 <small>천문으로 예측하고, 센서로 확인하는 스마트 해안 안전 시스템</small></h1>
+  <div class="bar">
+    <label>브로커</label><input id="brokerUrl" value="ws://localhost:9001" size="20">
+    <button id="btnConnect" class="primary">연결</button>
+    <span class="pill"><span id="mqttDot" class="dot off"></span><span id="mqttText">연결 안 됨</span></span>
+    <span class="pill"><span id="espDot" class="dot"></span><span id="espText">ESP32 ?</span></span>
+    <label><input type="checkbox" id="demoMode"> 데모 센서 (하드웨어 없이)</label>
+  </div>
+  <div class="bar">
+    <label>관측 지역</label><select id="station"></select>
+    <button id="btnKey">🔑 API 키</button>
+    <span class="pill"><span id="apiDot" class="dot"></span><span id="apiText">API 확인 중</span></span>
+    <label>하드웨어 출력</label>
+    <select id="outTarget"><option value="safety">갯벌 경보</option><option value="learn">학습 모형</option><option value="off">끔</option></select>
+    <span class="pill">🕒 <b id="clock">--</b></span>
+    <span id="timeCtl" style="display:none" class="row">
+      <select id="speed"><option value="1">실제 속도</option><option value="60">빠르게 (1초=1분)</option><option value="600">아주 빠르게 (1초=10분)</option></select>
+      <button data-shift="-60">−1시간</button><button data-shift="60">+1시간</button><button id="btnNow">지금으로</button>
+    </span>
+  </div>
+  <div class="bar" id="keyBar" style="display:none">
+    <input type="password" id="apiKey" style="flex:1;min-width:240px" placeholder="공공데이터포털 일반 인증키 (조석예보 + 조위관측소 최신 관측데이터 활용신청)">
+    <button class="primary" id="btnSaveKey">저장 후 불러오기</button><button id="btnShowKey">보기</button>
+    <span class="muted">키는 이 브라우저에만 저장됩니다. data.go.kr에서 <b>국립해양조사원_조석예보(고, 저조)</b>와 <b>국립해양조사원_조위관측소 최신 관측데이터</b>를 활용신청하세요.</span>
+  </div>
+  <nav id="tabs">
+    <button data-tab="safety" class="active">🛟 갯벌 안전</button>
+    <button data-tab="storm">🌀 폭풍해일 감시</button>
+    <button data-tab="plan">📅 바다·하늘 플래너</button>
+    <button data-tab="learn">🌕 학습 모드</button>
+  </nav>
+</header>
+
+<main>
+<!-- ================= 갯벌 안전 ================= -->
+<section class="tab active" id="tab-safety">
+  <div class="grid">
+    <div class="card status" id="statusCard">
+      <div class="icon" id="stIcon">⏳</div>
+      <div style="flex:1;min-width:220px">
+        <div class="big" id="stTitle">계산 중</div>
+        <div id="stReason" class="muted"></div>
+      </div>
+      <div class="kv" style="min-width:230px">
+        <span>다음 상태 변화</span><b id="stNext">-</b>
+        <span>다음 간조(썰물 끝)</span><b id="stLow">-</b>
+        <span>다음 만조(밀물 끝)</span><b id="stHigh">-</b>
+        <span>실시간 조위 (관측소)</span><b id="stObs">-</b>
+        <span>예보와의 차이</span><b id="stDiff">-</b>
+        <span>데이터 출처</span><b id="stSrc">-</b>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>오늘의 조위 곡선 <span class="muted" id="chartInfo"></span></h2>
+      <canvas id="tideChart" height="260"></canvas>
+      <div class="legend">
+        <span><i style="background:#4cc9f0"></i>예측 조위</span>
+        <span><i style="background:#f5d48a"></i>실시간 관측 조위(API)</span>
+        <span><i style="background:#2ecc7166;height:10px"></i>체험 가능</span>
+        <span><i style="background:#f1c40f66;height:10px"></i>철수 준비</span>
+        <span><i style="background:#ff4d4d66;height:10px"></i>대피</span>
+      </div>
+    </div>
+
+    <div class="grid g4">
+      <div class="card"><h3>🚶 사람 감지 (허스키렌즈)</h3><div class="metric" id="mPir">-</div><div class="muted" id="mPirNote">I2C · 갯벌 출입구 카메라</div></div>
+      <div class="card"><h3>💧 물 유입 (수위·토양 센서)</h3><div class="metric" id="mSoil">-<small>%</small></div><div class="muted">GPIO 2 · 기준 <span id="soilThLbl"></span>% 이상이면 물 유입</div></div>
+      <div class="card"><h3>🌙 주변 밝기 (조도)</h3><div class="metric" id="mLight">-<small>%</small></div><div class="muted" id="mLightNote">GPIO 7 · 어두우면 야간 경고</div></div>
+      <div class="card"><h3>📏 현장 물 높이 (초음파)</h3><div class="metric" id="mLevel">-<small>cm</small></div><div class="muted" id="mLevelReal">GPIO 5/18 · 기준점 대비 상승</div></div>
+      <div class="card"><h3>🌡️ 수온 (DS18B20)</h3><div class="metric" id="mWater">-<small>°C</small></div><div class="muted" id="mWaterNote">GPIO 21 · 방수 센서</div></div>
+    </div>
+
+    <div class="grid g2">
+      <div class="card">
+        <h2>경보 기준</h2>
+        <div class="row"><label>간조 몇 분 전부터 체험 가능</label><input type="number" id="safeBefore" value="120" min="0" max="300" style="width:80px"> 분</div>
+        <div class="row"><label>간조 후 철수 준비 시작</label><input type="number" id="safeAfter" value="30" min="0" max="180" style="width:80px"> 분</div>
+        <div class="row"><label>간조 후 즉시 대피</label><input type="number" id="evacAfter" value="60" min="0" max="240" style="width:80px"> 분</div>
+        <div class="row"><label>물 유입 경보 기준</label><input type="number" id="soilTh" value="50" min="5" max="100" style="width:80px"> %</div>
+        <div class="row"><label>야간 판단 (조도 미만)</label><input type="number" id="nightTh" value="30" min="0" max="100" style="width:80px"> %</div>
+        <div class="row"><label>초음파 물 높이 경보</label><input type="number" id="riseTh" value="3" min="0.5" max="50" step="0.5" style="width:80px"> cm 이상 상승 <button id="btnBase">지금을 기준점으로</button></div>
+        <div class="row"><label>실측-예보 허용 차이</label><input type="number" id="anomTol" value="30" min="5" max="300" style="width:80px"> cm (넘으면 경보 한 단계 ↑)</div>
+        <p class="muted">밀물은 간조 직후부터 시작돼요. 서해는 물이 차오르는 속도가 사람이 걷는 속도보다 빠를 수 있어서, 간조 시각 전후로 넉넉히 철수 시간을 잡습니다. 이 시각들은 참고용이고 현장 안내와 기상 상황을 반드시 함께 확인해야 합니다.</p>
+      </div>
+      <div class="card">
+        <h2>하드웨어 출력 미리보기 <span class="muted" id="outInfo"></span></h2>
+        <div class="row"><span class="swatch" id="npSwatch"></span><span id="npText">NeoPixel</span></div>
+        <div class="row" style="margin-top:6px"><span>🔔 부저:</span><b id="buzText">꺼짐</b></div>
+        <div style="margin-top:8px" class="oled" id="oledPreview"></div>
+        <div class="muted" style="margin-top:6px">OLED는 한글 글꼴이 없을 수 있어 영문으로 보냅니다.</div>
+        <div class="row" style="margin-top:8px"><button id="btnRequest">ESP32 상태 재전송 요청</button><button id="btnAllOff" class="warn">모든 출력 끄기</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 폭풍해일 ================= -->
+<section class="tab" id="tab-storm">
+  <div class="grid">
+    <div class="grid g4">
+      <div class="card"><h3>실시간 기압 (관측소)</h3><div class="metric" id="sP">-<small>hPa</small></div><div class="muted" id="sPNote">국립해양조사원 조위관측소</div></div>
+      <div class="card"><h3>3시간 기압 변화</h3><div class="metric" id="sTrend">-<small>hPa</small></div><div class="muted" id="sTrendNote"></div></div>
+      <div class="card"><h3>기압 때문에 오른 해수면</h3><div class="metric" id="sSurge">-<small>cm</small></div><div class="muted">1 hPa 하강 ≈ 1 cm 상승</div></div>
+      <div class="card"><h3>실측 − 예보</h3><div class="metric" id="sAnom">-<small>cm</small></div><div class="muted" id="sAnomNote"></div></div>
+    </div>
+    <div class="card" id="stormCard"><h3>해일 경보 단계</h3><div class="metric" id="sLevel">-</div><div class="muted" id="sLevelNote"></div></div>
+    <div class="card">
+      <h2>예보 조위 vs 기압 효과 vs 실시간 관측</h2>
+      <canvas id="stormChart" height="260"></canvas>
+      <div class="legend">
+        <span><i style="background:#4cc9f0"></i>예보 조위</span>
+        <span><i style="background:#ff9f43"></i>예보 + 기압 효과</span>
+        <span><i style="background:#f5d48a"></i>실시간 관측 조위</span>
+        <span><i style="background:#ff4d4d"></i>침수 위험 기준</span>
+      </div>
+    </div>
+    <div class="grid g2">
+      <div class="card">
+        <h2>감시 기준</h2>
+        <div class="row"><label>침수 위험 기준 조위</label><input type="number" id="floodTh" style="width:100px"> cm <button id="btnFloodDefault">자동값</button></div>
+        <div class="row"><label>앞으로 24시간 최고 해수면</label><b id="sMaxToday">-</b></div>
+        <div class="row" style="margin-top:6px" id="typhoonRow"><button id="btnTyphoon">🌀 태풍 접근 재현 (데모)</button><button id="btnTyphoonStop">정상화</button></div>
+        <p class="muted">자동값은 앞으로 15일 중 가장 높은 만조보다 30cm 높게 잡습니다. 실제 침수 기준은 지자체·해양조사원 자료를 참고하세요.</p>
+      </div>
+      <div class="card">
+        <h2>원리</h2>
+        <p>공기는 바다 표면을 누르고 있습니다. 태풍처럼 <b>기압이 낮아지면</b> 누르는 힘이 줄어 바닷물이 부풀어 오르는데, 이것을 <b>역기압 효과</b>라고 해요. 기압이 1 hPa 낮아질 때마다 해수면이 약 1 cm 올라갑니다.</p>
+        <p>여기에 강한 바람이 바닷물을 해안으로 밀어붙이면 <b>폭풍해일</b>이 됩니다. 관측 조위가 예보보다 크게 높다면 예보에 없는 힘(기압·바람)이 작용하고 있다는 뜻이에요. <b>사리 만조</b>와 겹치면 가장 위험합니다.</p>
+        <p class="muted">기압이 3시간에 3 hPa 이상 떨어지면 날씨가 급변할 수 있는 신호로 봅니다.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 플래너 ================= -->
+<section class="tab" id="tab-plan">
+  <div class="note">국립해양조사원 조석 예보와 달·태양의 위치로 만든 일주일 계획표입니다. API 예보가 없는 날은 천체 계산 근사값을 씁니다. 시각은 모두 한국 표준시(KST)입니다.</div>
+  <div class="grid g2" id="planGrid"></div>
+</section>
+
+<!-- ================= 학습 모드 ================= -->
+<section class="tab" id="tab-learn">
+  <div class="grid g2">
+    <div class="card">
+      <h2>지구·달·태양 배치</h2>
+      <canvas id="orbit" height="420"></canvas>
+      <div class="muted">위에서(북극 쪽에서) 내려다본 모습이고, 태양은 왼쪽 멀리 있습니다. 파란 타원은 달과 태양이 끌어당겨 부푼 바닷물이고(실제보다 크게 과장), 빨간 점은 관측자의 위치입니다.</div>
+    </div>
+    <div class="card">
+      <h2>조작</h2>
+      <div class="row"><label>음력 날짜(월령)</label><b id="lAgeTxt"></b></div>
+      <input type="range" id="lAge" min="0" max="29.5" step="0.1" value="0">
+      <div class="row"><label>하루 중 시각</label><b id="lHourTxt"></b></div>
+      <input type="range" id="lHour" min="0" max="24" step="0.05" value="12">
+      <div class="row" style="margin:8px 0">
+        <button id="playDay">▶ 하루 재생</button><button id="playMonth">▶ 한 달 재생</button><button id="playStop">■ 정지</button><button id="lToday">오늘 달로</button>
+      </div>
+      <div class="kv">
+        <span>달 모양</span><b id="lPhase"></b>
+        <span>조석 종류</span><b id="lSpring"></b>
+        <span>관측자 위치 물 높이</span><b id="lHeight"></b>
+        <span>조류(물 흐름) 세기</span><b id="lTarget"></b>
+      </div>
+      <h3 style="margin-top:12px">이 날의 24시간 조위 (이상적인 모델)</h3>
+      <canvas id="learnChart" height="170"></canvas>
+      <div class="note" id="pumpNote">하드웨어 출력이 <b>학습 모형</b>이면 이렇게 동작합니다. 서보는 달 위치, NeoPixel은 달 모양, OLED는 월령과 물 높이를 표시하고, DC 모터(바람개비)는 물이 빠르게 움직이는 시간(중간 물때)에 돌아갑니다.</div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>개념 정리 & 퀴즈</h2>
+    <details><summary>왜 하루에 밀물이 두 번일까?</summary><p>달에 가까운 쪽 바닷물은 달이 더 세게 끌어당겨 부풀어 오릅니다. 반대쪽 바닷물은 지구 중심보다 달의 인력을 덜 받아 남겨지듯 부풀어 오르죠. 지구가 한 바퀴 도는 동안 이 두 부푼 곳을 모두 지나가서 만조가 두 번 생깁니다.</p></details>
+    <details><summary>왜 매일 약 50분씩 늦어질까?</summary><p>지구가 한 바퀴 도는 동안 달도 궤도를 따라 조금 앞으로 나아갑니다. 그래서 지구가 약 50분을 더 돌아야 달이 다시 같은 자리에 오고, 달 기준 하루는 24시간 50분, 만조 간격은 12시간 25분이 됩니다.</p></details>
+    <details><summary>사리와 조금</summary><p>그믐과 보름에는 태양·지구·달이 일직선이 되어 두 힘이 더해집니다. 이때가 <b>사리</b>(대조)로, 밀물과 썰물의 차이가 가장 큽니다. 상현과 하현에는 태양과 달이 직각이라 힘이 일부 상쇄되어 <b>조금</b>(소조)이 됩니다. 실제 바다는 반응이 늦어서 사리가 보름이나 그믐보다 1~3일 늦게 옵니다.</p></details>
+    <details><summary>Q1. 오늘 만조가 오후 3시였다면 내일 만조는 대략 몇 시일까?</summary><p>약 오후 3시 50분입니다. 하루에 약 50분씩 늦어지니까요.</p></details>
+    <details><summary>Q2. 상현달이 뜬 날 갯벌 체험은 좋은 날일까?</summary><p>조금 무렵이라 물이 많이 빠지지 않습니다. 갯벌이 넓게 드러나지 않아 체험하기에는 아쉬운 날이에요.</p></details>
+    <details><summary>Q3. 왜 실제 만조 시각은 달이 머리 위에 올 때와 다를까?</summary><p>바닷물이 해저 지형과 해안선을 따라 이동하는 데 시간이 걸리기 때문입니다. 이 지연 시간을 <b>고조간격</b>이라고 하며, 지역마다 다릅니다.</p></details>
+  </div>
+</section>
+
+</main>
+
+<script>
+'use strict';
+/* ================== 공통 유틸 ================== */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const H = 3600e3, DAY = 864e5, KST = 9 * H;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('tideguard.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('tideguard.' + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem('tideguard.' + k); } catch {} }
+};
+const kd = ms => new Date(ms + KST); // KST 필드를 UTC getter로 읽는다
+const pad = n => String(n).padStart(2, '0');
+const hhmm = ms => { const d = kd(ms); return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); };
+const ymd = ms => { const d = kd(ms); return d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()); };
+const kstMidnight = ms => { const d = kd(ms); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - KST; };
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+const dayLabel = ms => { const d = kd(ms); return `${d.getUTCMonth() + 1}/${d.getUTCDate()} (${WD[d.getUTCDay()]})`; };
+const durTxt = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m}분`; };
+const durAscii = ms => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)}h${pad(m % 60)}m`; };
+
+/* ================== 시뮬레이션 시각 ================== */
+const clock = { base: Date.now(), realStart: Date.now(), speed: 1 };
+const now = () => clock.base + (Date.now() - clock.realStart) * clock.speed;
+function setClock(t, speed = clock.speed) { clock.base = t; clock.realStart = Date.now(); clock.speed = speed; }
+
+/* ================== 관측소 ==================
+ range: 평균 대조차(cm, 학습용 근사치), interval: 고조간격(시간, 근사치) — API 또는 물때표 보정 권장 */
+const STATIONS = [
+  { code: 'DT_0001', name: '인천', sea: '서해', lat: 37.452, lng: 126.592, range: 800, interval: 4.9 },
+  { code: 'DT_0032', name: '강화대교', sea: '서해', lat: 37.732, lng: 126.522, range: 760, interval: 6.0 },
+  { code: 'DT_0002', name: '평택', sea: '서해', lat: 36.967, lng: 126.823, range: 810, interval: 5.2 },
+  { code: 'DT_0008', name: '안산', sea: '서해', lat: 37.192, lng: 126.647, range: 790, interval: 5.0 },
+  { code: 'DT_0017', name: '대산', sea: '서해', lat: 37.008, lng: 126.353, range: 650, interval: 4.6 },
+  { code: 'DT_0050', name: '태안', sea: '서해', lat: 36.913, lng: 126.239, range: 600, interval: 4.4 },
+  { code: 'DT_0025', name: '보령', sea: '서해', lat: 36.406, lng: 126.486, range: 620, interval: 4.3 },
+  { code: 'DT_0018', name: '군산', sea: '서해', lat: 35.976, lng: 126.563, range: 610, interval: 4.0 },
+  { code: 'DT_0003', name: '영광', sea: '서해', lat: 35.426, lng: 126.421, range: 560, interval: 3.4 },
+  { code: 'DT_0007', name: '목포', sea: '서해', lat: 34.780, lng: 126.376, range: 380, interval: 2.6 },
+  { code: 'DT_0028', name: '진도', sea: '남해', lat: 34.378, lng: 126.309, range: 300, interval: 1.6 },
+  { code: 'DT_0027', name: '완도', sea: '남해', lat: 34.316, lng: 126.760, range: 300, interval: 1.0 },
+  { code: 'DT_0016', name: '여수', sea: '남해', lat: 34.747, lng: 127.766, range: 300, interval: 9.0 },
+  { code: 'DT_0014', name: '통영', sea: '남해', lat: 34.828, lng: 128.435, range: 250, interval: 8.8 },
+  { code: 'DT_0005', name: '부산', sea: '남해', lat: 35.096, lng: 129.035, range: 120, interval: 8.5 },
+  { code: 'DT_0004', name: '제주', sea: '제주', lat: 33.528, lng: 126.543, range: 230, interval: 10.0 },
+  { code: 'DT_0010', name: '서귀포', sea: '제주', lat: 33.240, lng: 126.562, range: 210, interval: 9.5 },
+  { code: 'DT_0020', name: '울산', sea: '동해', lat: 35.502, lng: 129.387, range: 55, interval: 8.0 },
+  { code: 'DT_0006', name: '묵호', sea: '동해', lat: 37.550, lng: 129.116, range: 25, interval: 3.0 },
+  { code: 'DT_0012', name: '속초', sea: '동해', lat: 38.207, lng: 128.594, range: 25, interval: 3.0 },
+].map(s => ({ ...s, msl: Math.round(s.range * 0.55) }));
+let ST = STATIONS[0];
+
+/* ================== 천문 계산 ================== */
+const SYN = 29.530588853;
+const NM0 = Date.UTC(2000, 0, 6, 18, 14); // 기준 삭(신월)
+const M2 = 12.4206012 * H;               // 반일주 태음조 주기
+const moonAge = ms => { const d = (ms - NM0) / DAY; return ((d % SYN) + SYN) % SYN; };
+const illum = age => (1 - Math.cos(2 * Math.PI * age / SYN)) / 2;
+function phaseName(age) {
+  const n = [[1, '삭 (보이지 않음)'], [6.4, '초승달'], [8.4, '상현달'], [13.8, '차오르는 달'], [15.8, '보름달'], [21.1, '기우는 달'], [23.1, '하현달'], [28.5, '그믐달'], [99, '삭 (보이지 않음)']];
+  return n.find(([a]) => age < a)[1];
+}
+function springNeap(age) { // 1~3일 늦게 오는 사리를 반영
+  const c = Math.cos(2 * Math.PI * (age - 2) / (SYN / 2));
+  return c > 0.6 ? '사리 (대조) — 차이가 큼' : c < -0.6 ? '조금 (소조) — 차이가 작음' : (c > 0 ? '사리 쪽으로 가는 중' : '조금 쪽으로 가는 중');
+}
+const ampFactor = t => 0.72 + 0.28 * Math.cos(2 * Math.PI * (moonAge(t) - 2) / (SYN / 2));
+function refHigh(st) {
+  let noon = Date.UTC(2000, 0, 6, 12) - st.lng / 15 * H;
+  while (noon - NM0 > 12 * H) noon -= DAY;
+  while (NM0 - noon > 12 * H) noon += DAY;
+  return noon + st.interval * H + (calib()[st.code] || 0);
+}
+function astroEvents(st, from, to) {
+  const ref = refHigh(st), out = [];
+  for (let k = Math.floor((from - ref) / M2) - 1; ref + k * M2 < to + M2; k++) {
+    const th = ref + k * M2;
+    for (const [t, type] of [[th, 'H'], [th + M2 / 2, 'L']]) {
+      const A = st.range / 2 * ampFactor(t);
+      out.push({ t, type, h: Math.round(st.msl + (type === 'H' ? A : -A)), src: 'astro' });
+    }
+  }
+  return out.filter(e => e.t >= from - M2 && e.t <= to + M2).sort((a, b) => a.t - b.t);
+}
+// 일출·일몰 (일출 방정식)
+function sunTimes(dayMs, lat, lng) {
+  const noonUtc = kstMidnight(dayMs) + 12 * H;
+  const JD = noonUtc / DAY + 2440587.5;
+  const n = Math.round(JD - 2451545.0 + 0.0008);
+  const Js = n - lng / 360, rad = Math.PI / 180;
+  const M = (357.5291 + 0.98560028 * Js) % 360;
+  const C = 1.9148 * Math.sin(M * rad) + 0.02 * Math.sin(2 * M * rad) + 0.0003 * Math.sin(3 * M * rad);
+  const L = (M + C + 180 + 102.9372) % 360;
+  const Jt = 2451545 + Js + 0.0053 * Math.sin(M * rad) - 0.0069 * Math.sin(2 * L * rad);
+  const sd = Math.sin(L * rad) * Math.sin(23.4397 * rad), cd = Math.cos(Math.asin(sd));
+  const cw = (Math.sin(-0.833 * rad) - Math.sin(lat * rad) * sd) / (Math.cos(lat * rad) * cd);
+  const w = Math.acos(clamp(cw, -1, 1)) / rad;
+  const toMs = J => (J - 2440587.5) * DAY;
+  return { rise: toMs(Jt - w / 360), set: toMs(Jt + w / 360), noon: toMs(Jt) };
+}
+// 달 시간각 근사 (적위 무시): 달이 지평선 위면 true
+function moonUp(t, st) {
+  const solarHour = (((t / H) + st.lng / 15) % 24 + 24) % 24; // 지방평균태양시
+  let ha = (solarHour - 12) * 15 - moonAge(t) / SYN * 360;
+  ha = ((ha + 540) % 360) - 180;
+  return Math.abs(ha) < 92;
+}
+function moonTransit(dayMs, st) { // 해당 날짜 달 남중 근사
+  const noon = sunTimes(dayMs, st.lat, st.lng).noon;
+  let t = noon + moonAge(noon) / SYN * 24.84 * H;
+  if (t > kstMidnight(dayMs) + DAY) t -= 24.84 * H;
+  return t;
+}
+
+/* ================== 조석 데이터 (API 예보 캐시 + 천체 근사) ================== */
+let tideCache = store.get('cache', {}); // {code:{ymd:[{t,type,h}]}}
+function calib() { return {}; }
+function getEvents(st, from, to) {
+  const cache = tideCache[st.code] || {};
+  const out = [];
+  for (let d = kstMidnight(from) - DAY; d <= to + DAY; d += DAY) {
+    const key = ymd(d);
+    if (cache[key] && cache[key].length) out.push(...cache[key].map(e => ({ ...e, src: 'api' })));
+    else out.push(...astroEvents(st, d, d + DAY - 1).filter(e => ymd(e.t) === key));
+  }
+  out.sort((a, b) => a.t - b.t);
+  // 출처가 바뀌는 날짜 경계에서 만조·간조가 번갈아 나오도록 정리 (API 값을 우선)
+  const res = [];
+  for (const e of out) {
+    const p = res[res.length - 1];
+    if (p && (p.type === e.type || e.t - p.t < 2 * H)) {
+      if (p.src === 'astro' && e.src === 'api') res[res.length - 1] = e;
+      continue;
+    }
+    res.push(e);
+  }
+  return res;
+}
+function tideAt(evs, t) {
+  for (let i = 0; i < evs.length - 1; i++) {
+    const a = evs[i], b = evs[i + 1];
+    if (t >= a.t && t < b.t) {
+      const f = (t - a.t) / (b.t - a.t);
+      return { h: a.h + (b.h - a.h) * (1 - Math.cos(Math.PI * f)) / 2, rising: a.type === 'L', from: a, to: b };
+    }
+  }
+  return null;
+}
+// 실시간 관측 (조위관측소 최신 관측데이터)
+let OBS = []; // [{t,h,p,wt}]
+const latestObs = () => OBS.length ? OBS[OBS.length - 1] : null;
+const obsFresh = t => { const o = latestObs(); return o && Math.abs(t - o.t) < 40 * 60e3 ? o : null; };
+function obsDiff(t) { // 최신 관측 조위 - 같은 시각 예보
+  const o = obsFresh(t); if (!o || o.h == null) return null;
+  const r = tideAt(getEvents(ST, o.t - DAY, o.t + DAY), o.t); return r ? o.h - r.h : null;
+}
+function pressureTrend() { // 최근 3시간 기압 변화 (hPa)
+  const ps = OBS.filter(o => o.p != null); if (ps.length < 2) return null;
+  const last = ps[ps.length - 1], old = ps.find(o => o.t >= last.t - 3 * H);
+  return old && last.t - old.t >= 60 * 60e3 ? (last.p - old.p) * (3 * H / (last.t - old.t)) : null;
+}
+
+/* ================== 센서 상태 ================== */
+const S = { people: null, peopleT: 0, light: null, soil: null, dist: null, distT: 0, water: null, temp: null, hum: null, measHist: [], espOnline: null, npRows: 3, npCols: 4, npKnown: false };
+const US = { base: store.get('usBase', null) }; // 초음파: 마른 상태 기준 거리
+const usRise = () => (S.dist == null || US.base == null) ? null : US.base - S.dist;
+
+/* ================== MQTT ================== */
+let client = null, connected = false;
+function log(msg) { console.log(`[관측소] ${msg}`); }
+function setConn(state, text) { $('#mqttDot').className = 'dot ' + state; $('#mqttText').textContent = text; }
+function connect() {
+  if (typeof mqtt === 'undefined') { setConn('off', 'mqtt.js 로드 실패 (인터넷 확인)'); return; }
+  if (client) { client.end(true); client = null; connected = false; }
+  const url = $('#brokerUrl').value.trim(); store.set('broker', url);
+  setConn('wait', '연결 중…');
+  client = mqtt.connect(url, { clean: true, connectTimeout: 5000, reconnectPeriod: 3000 });
+  client.on('connect', () => {
+    connected = true; setConn('on', '연결됨'); log('브로커 연결: ' + url, 'ok');
+    client.subscribe('esp32/sensor/#'); client.subscribe('esp32/status');
+    client.publish('esp32/control/request', '1');
+    lastOut = {};
+  });
+  client.on('message', (topic, payload) => {
+    let data; const s = payload.toString();
+    try { data = JSON.parse(s); } catch { data = s; }
+    onMessage(topic, data);
+  });
+  client.on('reconnect', () => setConn('wait', '재연결 중…'));
+  client.on('close', () => { connected = false; setConn('off', '연결 끊김'); });
+  client.on('error', err => { log('오류: ' + err.message, 'err'); });
+}
+function pub(topic, payload, quiet) {
+  if (!connected || !client) return;
+  const p = typeof payload === 'string' ? payload : JSON.stringify(payload);
+  client.publish(topic, p);
+  if (!quiet) log(`→ ${topic} ${p}`);
+}
+const num = (d, k) => (d && typeof d === 'object' && typeof d[k] === 'number') ? d[k] : null;
+function onMessage(topic, d, fromDemo) {
+  const t = now();
+  switch (topic) {
+    case 'esp32/status':
+      S.espOnline = d && d.status === 'online';
+      $('#espDot').className = 'dot ' + (S.espOnline ? 'on' : 'off');
+      $('#espText').textContent = S.espOnline ? `ESP32 온라인 ${d.firmware ? 'v' + d.firmware : ''}` : 'ESP32 오프라인';
+      if (!fromDemo) log(`← status ${JSON.stringify(d)}`);
+      break;
+    case 'esp32/sensor/huskylens':
+      if (d && typeof d === 'object') {
+        if (d.online === false) { S.people = null; break; }
+        const n = Array.isArray(d.detections) ? d.detections.length : (typeof d.count === 'number' ? d.count : 0);
+        S.people = n; S.peopleT = Date.now();
+      }
+      break;
+    case 'esp32/sensor/cds': S.light = num(d, 'percent'); break;
+    case 'esp32/sensor/neopixel/config':
+      if (num(d, 'rows') && num(d, 'cols')) { S.npRows = d.rows; S.npCols = d.cols; S.npKnown = true; }
+      break;
+    case 'esp32/sensor/soil': S.soil = num(d, 'percent'); break;
+    case 'esp32/sensor/ultrasonic': {
+      const v = num(d, 'distance'); if (v == null) break;
+      S.dist = v; S.distT = Date.now();
+      if (US.base == null) { US.base = v; store.set('usBase', v); } // 첫 값을 마른 상태 기준으로
+      break;
+    }
+    case 'esp32/sensor/ds18b20': S.water = num(d, 'temperature'); break;
+    case 'esp32/sensor/temperature': S.temp = num(d, 'temperature'); break;
+    case 'esp32/sensor/humidity': S.hum = num(d, 'humidity'); break;
+  }
+}
+
+/* ================== 갯벌 안전 판정 ================== */
+function evaluateSafety(t) {
+  const evs = getEvents(ST, t - 1.5 * DAY, t + 1.5 * DAY);
+  const sb = +$('#safeBefore').value * 60e3, sa = +$('#safeAfter').value * 60e3, ea = +$('#evacAfter').value * 60e3;
+  const lows = evs.filter(e => e.type === 'L');
+  const nextHighAfter = tt => evs.find(e => e.type === 'H' && e.t > tt);
+  let level = 'closed', nextChange = null, reason = '';
+  const windows = [];
+  for (const L of lows) {
+    const Hn = nextHighAfter(L.t); if (!Hn) continue;
+    const w = { a: L.t - sb, b: L.t + sa, c: L.t + ea, d: Hn.t, L, Hn };
+    windows.push(w);
+    if (t >= w.a && t < w.d) {
+      if (t < w.b) { level = 'safe'; nextChange = w.b; reason = `썰물로 갯벌이 드러난 시간입니다. 간조 ${hhmm(L.t)}`; }
+      else if (t < w.c) { level = 'caution'; nextChange = w.c; reason = `밀물이 시작됐습니다. 지금 철수를 준비하세요.`; }
+      else { level = 'danger'; nextChange = w.d; reason = `밀물이 빠르게 들어오는 중입니다. 갯벌에서 즉시 나오세요.`; }
+    }
+  }
+  if (level === 'closed') {
+    const nw = windows.find(w => w.a > t);
+    nextChange = nw ? nw.a : null;
+    reason = '바닷물이 차 있는 시간입니다. 갯벌 출입 금지.';
+  }
+  // ① 실시간 관측 조위가 예보보다 높으면 한 단계 올림
+  const diff = obsDiff(t), tol = +$('#anomTol').value;
+  if (diff != null && diff > tol && level !== 'closed') {
+    const up = { safe: 'caution', caution: 'danger', danger: 'danger' }[level];
+    if (up !== level) { level = up; reason = `관측소 실측 조위가 예보보다 ${Math.round(diff)}cm 높습니다. 물이 예보보다 빨리 찰 수 있어요.`; }
+  }
+  // ② 현장 센서(수위·토양, 초음파)가 물을 감지하면 즉시 대피
+  let sensorOverride = false;
+  const soilTh = +$('#soilTh').value, rise = usRise(), riseTh = +$('#riseTh').value;
+  const wetSoil = S.soil != null && S.soil >= soilTh, wetUs = rise != null && rise >= riseTh;
+  if ((wetSoil || wetUs) && (level === 'safe' || level === 'caution')) {
+    level = 'danger'; sensorOverride = true;
+    reason = `⚠ 현장 센서가 물 유입을 감지했습니다 (${wetSoil ? `수위·토양 ${S.soil.toFixed(0)}%` : ''}${wetSoil && wetUs ? ', ' : ''}${wetUs ? `초음파 +${rise.toFixed(1)}cm` : ''}). 즉시 대피하세요!`;
+  }
+  const dark = S.light != null && S.light < +$('#nightTh').value;
+  if (dark && level === 'safe') { level = 'caution'; reason = '어두워졌습니다. 야간 갯벌 체험은 위험하니 철수하세요.'; }
+  const storm = stormState(t);
+  if (storm.level === 'warn' && level !== 'danger' && level !== 'closed') { level = 'danger'; reason += ' · 해일 경고: 예상 해수면이 침수 기준을 넘습니다.'; }
+  const nextLow = evs.find(e => e.type === 'L' && e.t > t), nextHigh = evs.find(e => e.type === 'H' && e.t > t);
+  const cur = tideAt(evs, t);
+  return { level, reason, nextChange, nextLow, nextHigh, windows, evs, cur, sensorOverride, dark, diff, src: (cur && cur.from.src) || 'astro' };
+}
+const LV = {
+  safe: { icon: '🟢', title: '체험 가능', color: [0, 200, 60], ascii: 'SAFE' },
+  caution: { icon: '🟡', title: '철수 준비', color: [255, 170, 0], ascii: 'GET READY' },
+  danger: { icon: '🔴', title: '즉시 대피', color: [255, 0, 0], ascii: 'EVACUATE!' },
+  closed: { icon: '🔵', title: '출입 금지 (물 참)', color: [0, 60, 255], ascii: 'NO ENTRY' },
+};
+
+/* ================== 폭풍해일 ================== */
+function stormState(t = now()) {
+  const o = obsFresh(t), p = o && o.p != null ? o.p : null;
+  const surge = p == null ? 0 : Math.max(0, (1013.25 - p) * 0.99);
+  const evs = getEvents(ST, t - DAY, t + 2 * DAY);
+  const fl = +$('#floodTh').value || defaultFlood();
+  const highs = evs.filter(e => e.type === 'H' && e.t >= t && e.t < t + DAY);
+  const maxH = highs.length ? Math.max(...highs.map(e => e.h)) : null;
+  const anomaly = obsDiff(t), trend = pressureTrend();
+  const expected = maxH == null ? null : maxH + Math.max(surge, anomaly || 0);
+  let level = 'ok'; const note = [];
+  if (expected != null && expected >= fl) { level = 'warn'; note.push('예상 최고 해수면이 침수 기준을 넘습니다.'); }
+  if (anomaly != null && anomaly > +$('#anomTol').value) { if (level !== 'warn') level = 'watch'; note.push(`실측이 예보보다 ${Math.round(anomaly)}cm 높습니다 (이상 해수면).`); }
+  if (trend != null && trend <= -3) { if (level !== 'warn') level = 'watch'; note.push('기압이 빠르게 떨어지고 있습니다.'); }
+  if (surge >= 20 && level === 'ok') { level = 'watch'; note.push('저기압으로 해수면이 올라가 있습니다.'); }
+  if (!o) note.push('실시간 관측값이 없어 예보만으로 판단합니다.');
+  return { level, surge, p, trend, expected, maxH, anomaly, fl, evs, note: note.join(' ') };
+}
+
+/* ================== 차트 ================== */
+function prepCanvas(cv) {
+  // 원래 높이(CSS px)를 한 번만 기억: cv.height에 dpr 배율을 넣으면 height 속성이 바뀌므로 다시 읽으면 안 됨
+  if (!cv.dataset.h) cv.dataset.h = cv.getAttribute('height');
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = +cv.dataset.h;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  cv.style.height = h + 'px';
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+function drawTimeChart(cv, o) {
+  const { ctx, w, h } = prepCanvas(cv);
+  const P = { l: 46, r: 12, t: 12, b: 26 }, W = w - P.l - P.r, Hh = h - P.t - P.b;
+  const X = t => P.l + (t - o.from) / (o.to - o.from) * W;
+  const Y = v => P.t + (1 - (v - o.ymin) / (o.ymax - o.ymin)) * Hh;
+  for (const b of o.bands || []) { ctx.fillStyle = b.color; ctx.fillRect(clamp(X(b.a), P.l, P.l + W), P.t, clamp(X(b.b), P.l, P.l + W) - clamp(X(b.a), P.l, P.l + W), Hh); }
+  ctx.strokeStyle = '#24385a'; ctx.fillStyle = '#8fa3c2'; ctx.font = '11px sans-serif'; ctx.lineWidth = 1;
+  const step = niceStep((o.ymax - o.ymin) / 5);
+  for (let v = Math.ceil(o.ymin / step) * step; v <= o.ymax; v += step) {
+    ctx.beginPath(); ctx.moveTo(P.l, Y(v)); ctx.lineTo(P.l + W, Y(v)); ctx.stroke();
+    ctx.textAlign = 'right'; ctx.fillText(Math.round(v), P.l - 6, Y(v) + 4);
+  }
+  ctx.textAlign = 'center';
+  for (let t = Math.ceil((o.from + KST) / (3 * H)) * 3 * H - KST; t <= o.to; t += 3 * H) { ctx.fillText(hhmm(t), X(t), h - 8); ctx.beginPath(); ctx.moveTo(X(t), P.t); ctx.lineTo(X(t), P.t + Hh); ctx.stroke(); }
+  for (const s of o.series || []) {
+    ctx.strokeStyle = s.color; ctx.lineWidth = s.width || 2; ctx.setLineDash(s.dash || []); ctx.beginPath();
+    let started = false;
+    for (let i = 0; i <= 240; i++) {
+      const t = o.from + (o.to - o.from) * i / 240, v = s.fn(t);
+      if (v == null) { started = false; continue; }
+      started ? ctx.lineTo(X(t), Y(v)) : ctx.moveTo(X(t), Y(v)); started = true;
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  for (const l of o.hlines || []) { ctx.strokeStyle = l.color; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(P.l, Y(l.v)); ctx.lineTo(P.l + W, Y(l.v)); ctx.stroke(); ctx.setLineDash([]); }
+  for (const pt of o.points || []) { if (pt.t < o.from || pt.t > o.to) continue; ctx.fillStyle = pt.color; ctx.beginPath(); ctx.arc(X(pt.t), Y(pt.v), 2.5, 0, 7); ctx.fill(); }
+  for (const m of o.marks || []) { ctx.fillStyle = m.color; ctx.textAlign = 'center'; ctx.font = 'bold 11px sans-serif'; ctx.fillText(m.label, X(m.t), Y(m.v) + (m.below ? 16 : -8)); }
+  if (o.nowT) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(X(o.nowT), P.t); ctx.lineTo(X(o.nowT), P.t + Hh); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.fillText('지금', X(o.nowT), P.t + 10); }
+}
+function niceStep(raw) { const p = 10 ** Math.floor(Math.log10(raw || 1)), f = raw / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; }
+
+/* ================== 하드웨어 출력 ================== */
+let lastOut = {};
+function outOnce(key, topic, payload) {
+  const p = typeof payload === 'string' ? payload : JSON.stringify(payload);
+  if (lastOut[key] === p) return; lastOut[key] = p; pub(topic, p);
+}
+let blinkOn = false, lastBeep = 0;
+function driveSafety(ev, t) {
+  const lv = LV[ev.level], c = lv.color;
+  blinkOn = !blinkOn;
+  const show = ev.level === 'danger' && !blinkOn ? [0, 0, 0] : c;
+  $('#npSwatch').style.background = `rgb(${show.join(',')})`;
+  $('#npText').textContent = `NeoPixel: ${lv.title}${ev.level === 'danger' ? ' (깜빡임)' : ''}`;
+  const camOk = S.people != null && Date.now() - S.peopleT < 5000;
+  const people = camOk ? S.people > 0 : true; // 카메라 값이 없으면 항상 경보
+  let buzz = '꺼짐';
+  const nowR = Date.now();
+  if (people && ev.level === 'danger') { buzz = '경보 (2초마다 삐-)'; if (nowR - lastBeep > 2000) { lastBeep = nowR; if ($('#outTarget').value === 'safety') pub('esp32/control/buzzer', { duration: 500 }, true); } }
+  else if (people && (ev.level === 'caution' || ev.level === 'closed')) { buzz = '안내음 (10초마다 짧게)'; if (nowR - lastBeep > 10000) { lastBeep = nowR; if ($('#outTarget').value === 'safety') pub('esp32/control/buzzer', { duration: 150 }, true); } }
+  else if (!people && ev.level !== 'safe') buzz = '대기 (사람 없음)';
+  if (!camOk && buzz !== '꺼짐') buzz += ' · 카메라 값 없음 → 항상 울림';
+  $('#buzText').textContent = buzz;
+  const nl = ev.nextLow ? hhmm(ev.nextLow.t) : '--:--', nh = ev.nextHigh ? hhmm(ev.nextHigh.t) : '--:--';
+  const oled = {
+    line1: `TIDE: ${lv.ascii}`,
+    line2: ev.nextChange ? `NEXT ${durAscii(ev.nextChange - t)}` : '',
+    line3: `LOW ${nl} HIGH ${nh}`.slice(0, 21),
+    line4: `CAM:${camOk ? S.people : '-'} WET:${S.soil == null ? '--' : S.soil.toFixed(0)}%${ev.dark ? ' NIGHT' : ''}`
+  };
+  $('#oledPreview').textContent = [oled.line1, oled.line2, oled.line3, oled.line4].join('\n');
+  if ($('#outTarget').value !== 'safety') return;
+  pub('esp32/control/neopixel/fill', { r: show[0], g: show[1], b: show[2] }, true);
+  const tick = Math.floor(Date.now() / 5000);
+  if (lastOut.oledTick !== tick) { lastOut.oledTick = tick; outOnce('oled', 'esp32/control/oled', oled); }
+}
+
+/* ================== 렌더: 안전 탭 ================== */
+function renderSafety(t) {
+  const ev = evaluateSafety(t), lv = LV[ev.level];
+  const card = $('#statusCard'); card.className = 'card status lv-' + ev.level;
+  $('#stIcon').textContent = lv.icon; $('#stTitle').textContent = lv.title; $('#stReason').textContent = ev.reason;
+  $('#stNext').textContent = ev.nextChange ? `${hhmm(ev.nextChange)} (${durTxt(ev.nextChange - t)} 후)` : '-';
+  $('#stLow').textContent = ev.nextLow ? `${hhmm(ev.nextLow.t)} · ${ev.nextLow.h}cm` : '-';
+  $('#stHigh').textContent = ev.nextHigh ? `${hhmm(ev.nextHigh.t)} · ${ev.nextHigh.h}cm` : '-';
+  $('#stSrc').textContent = (ev.src === 'api' ? '국립해양조사원 예보' : '천체 계산 (근사)') + (latestObs() ? ' + 실시간 관측' : '');
+  const o = obsFresh(t);
+  $('#stObs').textContent = o && o.h != null ? `${Math.round(o.h)}cm (${hhmm(o.t)})` : '-';
+  $('#stDiff').textContent = ev.diff == null ? '-' : `${ev.diff >= 0 ? '+' : ''}${Math.round(ev.diff)}cm`;
+  $('#stDiff').style.color = ev.diff != null && ev.diff > +$('#anomTol').value ? 'var(--danger)' : '';
+  const camOk = S.people != null && Date.now() - S.peopleT < 5000;
+  $('#mPir').textContent = !camOk ? '-' : (S.people > 0 ? `${S.people}명 감지` : '없음');
+  $('#mPir').style.color = camOk && S.people > 0 ? 'var(--caution)' : '';
+  $('#mPirNote').textContent = camOk ? '허스키렌즈 얼굴·물체 인식 개수' : '값 없음 → 사람이 있다고 보고 경보';
+  $('#mLight').innerHTML = (S.light == null ? '-' : S.light.toFixed(0)) + '<small>%</small>';
+  $('#mLightNote').textContent = S.light == null ? 'GPIO 7 · 어두우면 야간 경고' : (ev.dark ? '야간: 갯벌 출입 자제' : '낮');
+  $('#mSoil').innerHTML = (S.soil == null ? '-' : S.soil.toFixed(0)) + '<small>%</small>';
+  $('#mSoil').style.color = S.soil != null && S.soil >= +$('#soilTh').value ? 'var(--danger)' : '';
+  $('#soilThLbl').textContent = $('#soilTh').value;
+  const rise = usRise();
+  $('#mLevel').innerHTML = (rise == null ? '-' : (rise >= 0 ? '+' : '') + rise.toFixed(1)) + '<small>cm</small>';
+  $('#mLevel').style.color = rise != null && rise >= +$('#riseTh').value ? 'var(--danger)' : '';
+  $('#mLevelReal').textContent = S.dist == null ? 'GPIO 5/18 · 바닥을 향해 설치' : `거리 ${S.dist.toFixed(1)}cm · 기준 ${US.base.toFixed(1)}cm`;
+  $('#mWater').innerHTML = (S.water == null ? '-' : S.water.toFixed(1)) + '<small>°C</small>';
+  $('#mWaterNote').textContent = S.water == null ? 'GPIO 21 · 방수 센서' : (S.water < 10 ? '물이 차가워요 · 저체온 주의' : S.water > 28 ? '고수온 · 양식장 피해 주의' : 'GPIO 21 · 방수 센서');
+  // 차트
+  const from = t - 12 * H, to = t + 12 * H, evs = ev.evs;
+  const hs = evs.filter(e => e.t > from - M2 && e.t < to + M2).map(e => e.h).concat(OBS.filter(x => x.h != null && x.t > from).map(x => x.h));
+  const ymin = Math.min(...hs) - 40, ymax = Math.max(...hs) + 40;
+  const bands = [];
+  for (const w of ev.windows) { bands.push({ a: w.a, b: w.b, color: '#2ecc7140' }, { a: w.b, b: w.c, color: '#f1c40f40' }, { a: w.c, b: w.d, color: '#ff4d4d33' }); }
+  const marks = evs.filter(e => e.t > from && e.t < to).map(e => ({ t: e.t, v: e.h, label: `${e.type === 'H' ? '만조' : '간조'} ${hhmm(e.t)}`, color: e.type === 'H' ? '#4cc9f0' : '#9ad', below: e.type === 'L' }));
+  drawTimeChart($('#tideChart'), {
+    from, to, ymin, ymax, bands, marks, nowT: t,
+    series: [{ fn: x => { const r = tideAt(evs, x); return r ? r.h : null; }, color: '#4cc9f0', width: 2.5 }],
+    points: OBS.filter(x => x.h != null).map(x => ({ t: x.t, v: x.h, color: '#f5d48a' }))
+  });
+  $('#chartInfo').textContent = `· ${ST.name} (${ST.sea}) · 단위 cm (기본수준면 기준) · 노란 점 = 관측소 실측`;
+  driveSafety(ev, t);
+}
+
+/* ================== 렌더: 폭풍해일 탭 ================== */
+function defaultFlood() { const evs = getEvents(ST, now(), now() + 15 * DAY); return Math.round(Math.max(...evs.map(e => e.h)) + 30); }
+function renderStorm(t) {
+  const st = stormState(t), o = obsFresh(t);
+  $('#sP').innerHTML = (st.p == null ? '-' : st.p.toFixed(1)) + '<small>hPa</small>';
+  $('#sPNote').textContent = o ? `${ST.name} 관측소 · ${hhmm(o.t)} 관측` : (OBS.length ? '관측값이 오래됨' : '이 관측소는 기압 미제공이거나 연결 전');
+  $('#sTrend').innerHTML = (st.trend == null ? '-' : (st.trend > 0 ? '+' : '') + st.trend.toFixed(1)) + '<small>hPa</small>';
+  $('#sTrendNote').textContent = st.trend == null ? '자료 모으는 중' : st.trend <= -3 ? '급격한 하강!' : st.trend <= -1 ? '하강 중' : st.trend >= 1 ? '상승 중 (날씨 좋아짐)' : '안정';
+  $('#sSurge').innerHTML = '+' + st.surge.toFixed(0) + '<small>cm</small>';
+  $('#sAnom').innerHTML = (st.anomaly == null ? '-' : (st.anomaly >= 0 ? '+' : '') + Math.round(st.anomaly)) + '<small>cm</small>';
+  $('#sAnomNote').textContent = st.anomaly == null ? '관측값 없음' : (st.anomaly > +$('#anomTol').value ? '예보보다 높음! 이상 해수면' : '예보와 비슷함');
+  $('#sMaxToday').textContent = st.expected == null ? '-' : `${Math.round(st.expected)} cm (만조 ${st.maxH} + 추가 ${Math.round(st.expected - st.maxH)})`;
+  const names = { ok: ['정상', 'var(--safe)'], watch: ['주의', 'var(--caution)'], warn: ['경고', 'var(--danger)'] };
+  $('#sLevel').textContent = names[st.level][0]; $('#sLevel').style.color = names[st.level][1]; $('#sLevelNote').textContent = st.note;
+  const from = t - 12 * H, to = t + 24 * H, evs = st.evs, hs = evs.map(e => e.h).concat(OBS.filter(x => x.h != null && x.t > from).map(x => x.h));
+  drawTimeChart($('#stormChart'), {
+    from, to, ymin: Math.min(...hs) - 40, ymax: Math.max(st.fl, ...hs.map(v => v + st.surge)) + 40, nowT: t,
+    series: [
+      { fn: x => { const r = tideAt(evs, x); return r ? r.h : null; }, color: '#4cc9f0' },
+      { fn: x => { const r = tideAt(evs, x); return r && x >= t ? r.h + st.surge : null; }, color: '#ff9f43', dash: [5, 4] }
+    ],
+    hlines: [{ v: st.fl, color: '#ff4d4d' }],
+    points: OBS.filter(x => x.h != null).map(x => ({ t: x.t, v: x.h, color: '#f5d48a' }))
+  });
+  $('#typhoonRow').style.display = $('#demoMode').checked ? '' : 'none';
+}
+
+/* ================== 렌더: 플래너 ================== */
+function stars(n) { return '★'.repeat(n) + '☆'.repeat(5 - n); }
+function renderPlan() {
+  const t0 = kstMidnight(now()), grid = $('#planGrid'); grid.innerHTML = '';
+  for (let i = 0; i < 7; i++) {
+    const d0 = t0 + i * DAY, d1 = d0 + DAY;
+    const sun = sunTimes(d0, ST.lat, ST.lng), age = moonAge(d0 + 12 * H), il = illum(age);
+    const evs = getEvents(ST, d0, d1), dayEv = evs.filter(e => e.t >= d0 && e.t < d1);
+    const src = dayEv.some(e => e.src === 'api') ? 'API 예보' : '천체 계산';
+    const af = ampFactor(d0 + 12 * H);
+    const acts = [];
+    // 갯벌 체험
+    const lowsDay = dayEv.filter(e => e.type === 'L' && e.t > sun.rise + H && e.t < sun.set - 0.5 * H);
+    if (lowsDay.length && ST.range >= 100) {
+      const L = lowsDay[0], n = clamp(Math.round((af - 0.44) / 0.56 * 4) + 1, 1, 5);
+      acts.push(`🦪 <b>갯벌 체험</b> ${hhmm(L.t - 2 * H)} ~ ${hhmm(L.t + 30 * 60e3)} <span class="stars">${stars(n)}</span><br><span class="muted">간조 ${hhmm(L.t)} · ${af > 0.85 ? '사리라 갯벌이 넓게 드러나요' : af < 0.6 ? '조금이라 물이 덜 빠져요' : '보통'}</span>`);
+    } else acts.push(ST.range < 100 ? `🦪 <b>갯벌 체험</b> <span class="muted">${ST.sea}는 밀물·썰물 차이가 작아 갯벌이 거의 드러나지 않아요</span>` : `🦪 <b>갯벌 체험</b> <span class="muted">낮 시간 간조가 없어요</span>`);
+    // 낚시: 낮 시간 물 흐름이 센 구간 (고저조 중간 ±1h)
+    const flows = [];
+    for (let k = 0; k < evs.length - 1; k++) {
+      const a = evs[k], b = evs[k + 1], mid = (a.t + b.t) / 2;
+      if (mid >= d0 && mid < d1 && mid > sun.rise && mid < sun.set) flows.push({ mid, rng: Math.abs(b.h - a.h), dir: a.type === 'L' ? '들물' : '날물' });
+    }
+    if (flows.length) acts.push(`🎣 <b>낚시</b> ${flows.map(f => `${hhmm(f.mid - H)}~${hhmm(f.mid + H)} (${f.dir})`).join(', ')}<br><span class="muted">물이 움직일 때 물고기 활동이 활발해요</span>`);
+    // 별 관측: 밤(일몰+1.5h ~ 다음날 일출-1.5h) 중 달이 진 시간
+    const sunNext = sunTimes(d1, ST.lat, ST.lng);
+    let dark = 0, firstDark = null, lastDark = null;
+    for (let x = sun.set + 1.5 * H; x < sunNext.rise - 1.5 * H; x += 10 * 60e3) {
+      if (!moonUp(x, ST) || illum(moonAge(x)) < 0.08) { dark += 10; if (firstDark == null) firstDark = x; lastDark = x; }
+    }
+    const darkH = dark / 60, sN = clamp(Math.round(darkH / 1.8), 0, 5);
+    acts.push(`🔭 <b>별 관측</b> ${darkH >= 1 ? `${hhmm(firstDark)}~${hhmm(lastDark + 10 * 60e3)} (어두운 시간 ${darkH.toFixed(1)}h)` : '달빛이 밝아 어려워요'} <span class="stars">${stars(sN)}</span>${i === 0 && S.hum != null ? `<br><span class="muted">현재 습도 ${S.hum.toFixed(0)}% ${S.hum > 85 ? '— 이슬·안개 주의' : ''}</span>` : ''}`);
+    // 달 관측
+    if (il > 0.35) { const tr = moonTransit(d0, ST); acts.push(`🌕 <b>달 관측</b> 남중 약 ${hhmm(tr)} · 밝기 ${Math.round(il * 100)}%`); }
+    const badges = [];
+    if (af > 0.85) badges.push('<span class="badge">사리</span>'); if (af < 0.6) badges.push('<span class="badge">조금</span>');
+    if ((age < 2.5 || age > 27.5) && darkH >= 4 && ST.range >= 100) badges.push('<span class="badge gold">✨ 그믐 사리의 밤: 갯벌도 넓고 별도 잘 보여요</span>');
+    const el = document.createElement('div'); el.className = 'card day';
+    el.innerHTML = `<div class="head"><h2 style="margin:0">${i === 0 ? '오늘 ' : ''}${dayLabel(d0)}</h2><span class="muted">${src}</span></div>
+      <div class="muted">🌙 ${phaseName(age)} (음력 약 ${Math.floor(age) + 1}일, 밝기 ${Math.round(il * 100)}%) · ☀️ ${hhmm(sun.rise)}~${hhmm(sun.set)}</div>
+      <div class="muted">🌊 ${dayEv.map(e => `${e.type === 'H' ? '만조' : '간조'} ${hhmm(e.t)}(${e.h})`).join(' · ')}</div>
+      <div>${badges.join('')}</div>${acts.map(a => `<div class="act">${a}</div>`).join('')}`;
+    grid.appendChild(el);
+  }
+}
+
+/* ================== 학습 모드 ================== */
+const AS = 0.46; // 태양 조석력 / 달 조석력
+function learnHeight(age, hour) {
+  const thM = Math.PI + age / SYN * 2 * Math.PI, thS = Math.PI;
+  const phi = Math.PI + (hour - 12) / 24 * 2 * Math.PI;
+  return Math.cos(2 * (phi - thM)) + AS * Math.cos(2 * (phi - thS));
+}
+function drawOrbit() {
+  const cv = $('#orbit'), { ctx, w, h } = prepCanvas(cv);
+  const age = +$('#lAge').value, hour = +$('#lHour').value;
+  const cx = w * 0.56, cy = h / 2, R = Math.min(w, h) * 0.13, orb = Math.min(w * 0.36, h * 0.42);
+  const P = (a, r) => [cx + r * Math.cos(a), cy - r * Math.sin(a)];
+  // 별
+  ctx.fillStyle = '#ffffff22'; for (let i = 0; i < 60; i++) { const x = (i * 97) % w, y = (i * 53) % h; ctx.fillRect(x, y, 1.5, 1.5); }
+  // 태양 광선
+  const g = ctx.createRadialGradient(-40, cy, 10, -40, cy, w * 0.45); g.addColorStop(0, '#ffd27a'); g.addColorStop(0.15, '#ffb84d88'); g.addColorStop(1, '#ffb84d00');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#fff'; ctx.font = '12px sans-serif'; ctx.fillText('☀️ 태양 쪽', 8, cy - 8);
+  // 궤도
+  ctx.strokeStyle = '#ffffff33'; ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.arc(cx, cy, orb, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  // 바닷물 부풀기
+  const thM = Math.PI + age / SYN * 2 * Math.PI;
+  ctx.beginPath();
+  for (let i = 0; i <= 180; i++) {
+    const phi = i / 180 * 2 * Math.PI, r = R * (1.12 + 0.13 * (Math.cos(2 * (phi - thM)) + AS * Math.cos(2 * (phi - Math.PI))));
+    const [x, y] = P(phi, r); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  }
+  ctx.fillStyle = '#2f80edaa'; ctx.fill();
+  // 지구 (낮/밤)
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
+  ctx.fillStyle = '#2b7a4b'; ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+  ctx.fillStyle = '#00000088'; ctx.fillRect(cx, cy - R, R, 2 * R); ctx.restore();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText('지구', cx, cy + 4);
+  // 관측자
+  const phi = Math.PI + (hour - 12) / 24 * 2 * Math.PI, [ox, oy] = P(phi, R);
+  ctx.fillStyle = '#ff4d4d'; ctx.beginPath(); ctx.arc(ox, oy, 5, 0, 7); ctx.fill();
+  // 달 (위상 표시)
+  const [mx, my] = P(thM, orb), mr = R * 0.32;
+  ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(mx, my, mr, 0, 7); ctx.fill();
+  ctx.fillStyle = '#f5d48a'; ctx.beginPath(); ctx.arc(mx, my, mr, Math.PI / 2, Math.PI * 1.5); ctx.fill(); // 태양 쪽(왼쪽) 반이 밝음
+  ctx.fillStyle = '#fff'; ctx.fillText('달', mx, my + mr + 14);
+  // 인력 화살표
+  ctx.strokeStyle = '#f5d48a88'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(mx, my); ctx.stroke();
+  // 지구에서 본 달 모양 (오른쪽 위)
+  drawPhaseIcon(ctx, w - 50, 46, 26, age);
+  ctx.fillStyle = '#8fa3c2'; ctx.font = '11px sans-serif'; ctx.fillText('지구에서 본 달', w - 50, 88);
+}
+function drawPhaseIcon(ctx, x, y, r, age) {
+  ctx.save(); ctx.fillStyle = '#2a2a2a'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  const f = illum(age), waxing = age < SYN / 2;
+  ctx.fillStyle = '#f5d48a'; ctx.beginPath();
+  ctx.arc(x, y, r, -Math.PI / 2, Math.PI / 2, !waxing); // 밝은 쪽 반원 (북반구: 차오를 때 오른쪽)
+  const k = (2 * f - 1) * r; // 명암 경계 타원
+  ctx.ellipse(x, y, Math.abs(k), r, 0, Math.PI / 2, -Math.PI / 2, (k > 0) === waxing ? false : true);
+  ctx.fill(); ctx.restore();
+}
+function moonPixels(age, rows, cols) {
+  const f = illum(age), waxing = age < SYN / 2, px = [], R = Math.min(rows, cols) / 2;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    let lit = 0, inDisk = 0;
+    for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) { // 4x4 슈퍼샘플링
+      const x = (c + (sx + 0.5) / 4 - cols / 2) / R, y = (r + (sy + 0.5) / 4 - rows / 2) / R;
+      if (x * x + y * y > 1.05) continue;
+      inDisk++;
+      const edge = Math.sqrt(Math.max(0, 1 - y * y)) * (1 - 2 * f);
+      if (waxing ? x >= edge : x <= -edge) lit++;
+    }
+    const a = lit / 16, b = inDisk / 16 * 0.04; // 어두운 부분은 아주 약하게
+    px.push({ r: Math.round(255 * a + 40 * b), g: Math.round(200 * a + 40 * b), b: Math.round(110 * a + 60 * b) });
+  }
+  return px;
+}
+
+function renderLearn() {
+  const age = +$('#lAge').value, hour = +$('#lHour').value;
+  $('#lAgeTxt').textContent = `음력 약 ${Math.floor(age) + 1}일 (월령 ${age.toFixed(1)})`;
+  $('#lHourTxt').textContent = `${pad(Math.floor(hour) % 24)}:${pad(Math.floor((hour % 1) * 60))} (태양시)`;
+  const hv = learnHeight(age, hour), frac = (hv + 1 + AS) / (2 * (1 + AS));
+  $('#lPhase').textContent = `${phaseName(age)} · 밝기 ${Math.round(illum(age) * 100)}%`;
+  const c = Math.cos(2 * Math.PI * age / (SYN / 2));
+  $('#lSpring').textContent = c > 0.6 ? '사리 (일직선 → 힘이 합쳐짐)' : c < -0.6 ? '조금 (직각 → 힘이 상쇄됨)' : '중간';
+  $('#lHeight').textContent = `${Math.round(frac * 100)}% ${hv > 0.3 ? '(만조 쪽)' : hv < -0.3 ? '(간조 쪽)' : ''}`;
+  const rate = Math.abs(learnHeight(age, hour + 0.05) - learnHeight(age, hour - 0.05)) / 0.1; // 물 높이 변화 속도
+  const flow = rate / (2 * Math.PI / 12.42 * (1 + AS)); // 0~1 정규화
+  const target = flow;
+  $('#lTarget').textContent = `${Math.round(flow * 100)}% ${flow > 0.5 ? '(물이 빠르게 움직임 → 모터 ON)' : flow < 0.2 ? '(정조: 물이 거의 멈춤)' : ''}`;
+  drawOrbit();
+  // 24시간 곡선
+  const cv = $('#learnChart'), { ctx, w, h } = prepCanvas(cv), pl = 30, pr = 10, pt = 10, pb = 20;
+  const X = x => pl + x / 24 * (w - pl - pr), Y = v => pt + (1 - (v + 1.5) / 3) * (h - pt - pb);
+  ctx.strokeStyle = '#24385a'; ctx.fillStyle = '#8fa3c2'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+  for (let x = 0; x <= 24; x += 6) { ctx.beginPath(); ctx.moveTo(X(x), pt); ctx.lineTo(X(x), h - pb); ctx.stroke(); ctx.fillText(x + '시', X(x), h - 5); }
+  ctx.strokeStyle = '#4cc9f0'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let i = 0; i <= 200; i++) { const x = i / 200 * 24, v = learnHeight(age, x); i ? ctx.lineTo(X(x), Y(v)) : ctx.moveTo(X(x), Y(v)); }
+  ctx.stroke(); ctx.lineWidth = 1;
+  ctx.fillStyle = '#ff4d4d'; ctx.beginPath(); ctx.arc(X(hour), Y(hv), 5, 0, 7); ctx.fill();
+  driveLearn(age, frac, target);
+}
+let lastLearnPub = 0;
+function driveLearn(age, frac, flow) {
+  const nr = S.npRows, nc = S.npCols;
+  $('#pumpNote').innerHTML = `하드웨어 출력이 <b>학습 모형</b>이면: 서보는 달 위치(${Math.round(age / SYN * 180)}°), 네오픽셀 ${nc}×${nr}${S.npKnown ? '' : '(기본값, ESP32 설정 수신 시 자동 변경)'}은 달 모양, OLED는 월령·물 높이, DC 모터(바람개비)는 조류가 셀 때 ${flow > 0.5 ? '<b>ON</b>' : 'OFF'}.`;
+  if ($('#outTarget').value !== 'learn' || !connected) return;
+  if (Date.now() - lastLearnPub > 300) {
+    lastLearnPub = Date.now();
+    outOnce('servo', 'esp32/control/servo', { angle: Math.round(age / SYN * 180) });
+    outOnce('grid', 'esp32/control/neopixel/grid', { pixels: moonPixels(age, nr, nc) });
+    outOnce('motor', 'esp32/control/motor', flow > 0.5 ? 'ON' : 'OFF');
+    outOnce('oledL', 'esp32/control/oled', { line1: 'MOON & TIDE', line2: `AGE ${age.toFixed(1)}d`, line3: `TIDE ${Math.round(frac * 100)}%`, line4: `FLOW ${Math.round(flow * 100)}%` });
+  }
+}
+let playMode = null;
+function playLoop() {
+  if (playMode === 'day') { const v = (+$('#lHour').value + 0.04) % 24; $('#lHour').value = v; }
+  if (playMode === 'month') { const v = (+$('#lAge').value + 0.04) % 29.5; $('#lAge').value = v; }
+  if (playMode) { if ($('#tab-learn').classList.contains('active')) renderLearn(); requestAnimationFrame(playLoop); }
+}
+
+/* ================== 국립해양조사원 API ================== */
+const API_FCST = 'https://apis.data.go.kr/1192136/tideFcstHghLw/GetTideFcstHghLwApiService';
+const API_OBS = 'https://apis.data.go.kr/1192136/dtRecent/GetDTRecentApiService';
+const apiKey = () => store.get('key', '');
+function apiUrl(base, code, day, extra = '') {
+  const key = apiKey(); const k = /%[0-9A-Fa-f]{2}/.test(key) ? key : encodeURIComponent(key);
+  return `${base}?serviceKey=${k}&obsCode=${code}&reqDate=${day}&type=json&pageNo=1&numOfRows=300${extra}`;
+}
+function parseKstStr(s) { const m = String(s).match(/(\d{4})-?(\d{2})-?(\d{2})[ T](\d{2}):(\d{2})/); if (!m) return null; return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) - KST; }
+const API_ERR = { '03': null, '3': null, '10': '요청 변수 오류', '11': '필수 변수 누락', '12': '서비스 주소 오류', '20': '활용신청이 승인되지 않았습니다', '21': '인증키 일시 중지', '22': '오늘 호출 한도 초과', '30': '등록되지 않은 인증키', '31': '인증키 기한 만료' };
+function parseItems(text) {
+  text = text.trim();
+  if (text.startsWith('<')) {
+    const m = text.match(/<(returnAuthMsg|resultMsg|errMsg)>([^<]*)</g) || [];
+    const msg = m.map(x => x.replace(/<[^>]+>/g, '')).join(' / ');
+    throw new Error(/SERVICE_KEY_IS_NOT_REGISTERED|NOT_REGISTERED/.test(text) ? '등록되지 않은 인증키 (승인 직후라면 1~2시간 뒤 다시 시도)' : (msg || 'XML 오류 응답'));
+  }
+  const j = JSON.parse(text), r = j.response || j, hd = r.header || {};
+  const code = String(hd.resultCode ?? '00');
+  if (!['00', '0', '000'].includes(code)) { if (API_ERR[code] === null) return []; throw new Error(`${API_ERR[code] || '오류'} (${code} ${hd.resultMsg || ''})`); }
+  let items = (r.body || {}).items; if (items && !Array.isArray(items)) items = items.item; if (!items) items = []; if (!Array.isArray(items)) items = [items];
+  return items;
+}
+const numOrNull = v => { const x = parseFloat(v); return isFinite(x) && ![-99, -999, -9999].includes(x) ? x : null; };
+async function apiGet(url) {
+  let res;
+  try { res = await fetch(url); } catch { throw new Error('네트워크 연결 또는 브라우저 차단'); }
+  return parseItems(await res.text());
+}
+const apiState = { fcst: '', obs: '', err: '', lastObsFetch: 0, lastFcstFetch: 0, busy: false };
+function setApiPill() {
+  const dot = $('#apiDot'), txt = $('#apiText');
+  if ($('#demoMode').checked && !apiKey()) { dot.className = 'dot wait'; txt.textContent = '데모: 가상 관측값 사용'; return; }
+  if (!apiKey()) { dot.className = 'dot off'; txt.textContent = 'API 키 없음 → 천체 계산 근사'; return; }
+  if (apiState.err) { dot.className = 'dot off'; txt.textContent = 'API 오류: ' + apiState.err; return; }
+  const o = latestObs();
+  dot.className = 'dot ' + (o && Date.now() - o.t < 40 * 60e3 ? 'on' : 'wait');
+  txt.textContent = `예보 ${apiState.fcst || '-'} · 실측 ${o ? hhmm(o.t) : '없음'}`;
+}
+async function fetchForecast(force) {
+  if (!apiKey()) return;
+  const st = ST, t0 = kstMidnight(Date.now()), cache = tideCache[st.code] = tideCache[st.code] || {};
+  let n = 0;
+  for (let i = -1; i <= 7; i++) {
+    const day = ymd(t0 + i * DAY + 12 * H);
+    if (!force && cache[day] && cache[day].length) { n++; continue; }
+    const items = await apiGet(apiUrl(API_FCST, st.code, day));
+    const evs = items.map(it => ({ t: parseKstStr(it.predcDt), type: ['1', '3'].includes(String(it.extrSe)) ? 'H' : 'L', h: Math.round(numOrNull(it.predcTdlvVl)) }))
+      .filter(e => e.t && isFinite(e.h)).sort((a, b) => a.t - b.t);
+    if (evs.length) { cache[day] = evs; n++; }
+  }
+  for (const d of Object.keys(cache)) if (d < ymd(t0 - 3 * DAY)) delete cache[d]; // 오래된 예보 정리
+  store.set('cache', tideCache);
+  apiState.fcst = `${n}일`; apiState.lastFcstFetch = Date.now();
+  log(`예보 ${st.name} ${n}일`);
+}
+async function fetchObs(withYesterday) {
+  if (!apiKey()) return;
+  const st = ST, days = withYesterday ? [ymd(Date.now() - DAY), ymd(Date.now())] : [ymd(Date.now())];
+  const list = withYesterday ? [] : OBS.slice();
+  for (const day of days) {
+    const items = await apiGet(apiUrl(API_OBS, st.code, day, '&min=10'));
+    for (const it of items) {
+      const t = parseKstStr(it.obsrvnDt); if (!t) continue;
+      list.push({ t, h: numOrNull(it.bscTdlvHgt), p: numOrNull(it.atmpr), wt: numOrNull(it.wtem) });
+    }
+  }
+  if (st !== ST) return;
+  const map = new Map(); for (const o of list) map.set(o.t, o);
+  OBS = [...map.values()].filter(o => o.t > Date.now() - 1.5 * DAY).sort((a, b) => a.t - b.t);
+  apiState.lastObsFetch = Date.now();
+}
+async function refreshApi(full) {
+  if (apiState.busy || !apiKey() || $('#demoMode').checked) { setApiPill(); return; }
+  apiState.busy = true;
+  try {
+    if (full || Date.now() - apiState.lastFcstFetch > 6 * H) await fetchForecast(false);
+    await fetchObs(full || !OBS.length);
+    apiState.err = '';
+  } catch (e) { apiState.err = e.message; log('API 오류: ' + e.message); }
+  apiState.busy = false; setApiPill(); renderAll(true);
+}
+
+/* ================== 데모 센서 ================== */
+const demo = { cam: 0, camUntil: 0, typhoon: false, p: 1012.5, lastObs: 0 };
+function demoTick() {
+  if (!$('#demoMode').checked) return;
+  const t = now(), evs = getEvents(ST, t - DAY, t + DAY), cur = tideAt(evs, t);
+  // 가상 관측소 (10분 간격)
+  if (demo.typhoon) demo.p = Math.max(950, demo.p - 0.6); else demo.p += (1012.5 - demo.p) * 0.1;
+  if (t - demo.lastObs >= 10 * 60e3 || t < demo.lastObs) {
+    demo.lastObs = t;
+    if (!OBS.length || t < OBS[OBS.length - 1].t) { // 처음이거나 시간을 되돌렸으면 과거 하루치를 채움
+      OBS = []; for (let x = t - DAY; x < t; x += 10 * 60e3) { const r = tideAt(evs, x); if (r) OBS.push({ t: x, h: r.h + (Math.random() - 0.5) * 8, p: 1012.5, wt: 15 }); }
+    }
+    const extra = (1013.25 - demo.p) * (demo.typhoon ? 2.5 : 1);
+    OBS.push({ t, h: cur ? cur.h + extra + (Math.random() - 0.5) * 8 : null, p: +demo.p.toFixed(1), wt: 15.5 });
+    if (OBS.length > 400) OBS.shift();
+  }
+  const range = (() => { const hs = evs.map(e => e.h); return { lo: Math.min(...hs), hi: Math.max(...hs) }; })();
+  const fr = cur ? (cur.h - range.lo) / (range.hi - range.lo) : 0;
+  onMessage('esp32/sensor/soil', { percent: +(fr > 0.28 ? 70 + Math.random() * 10 : 18 + Math.random() * 6).toFixed(1) }, true);
+  if (US.base == null) { US.base = 30; }
+  onMessage('esp32/sensor/ultrasonic', { distance: +(US.base - (fr > 0.3 ? (fr - 0.3) * 20 : 0) + (Math.random() - 0.5) * 0.3).toFixed(1) }, true);
+  if (Date.now() > demo.camUntil) { demo.cam = Math.random() < 0.5 ? 0 : 1 + Math.floor(Math.random() * 3); demo.camUntil = Date.now() + 5000 + Math.random() * 8000; }
+  onMessage('esp32/sensor/huskylens', { version: 2, online: true, algorithms: ['face_recognition'], count: demo.cam, detections: Array.from({ length: demo.cam }, (_, i) => ({ id: i + 1, x: 100 + i * 150, y: 240, w: 90, h: 100, type: 'block' })) }, true);
+  const sun = sunTimes(t, ST.lat, ST.lng), day = t > sun.rise && t < sun.set;
+  onMessage('esp32/sensor/cds', { raw: 0, percent: +((day ? 70 : 8) + Math.random() * 4).toFixed(1) }, true);
+  onMessage('esp32/sensor/ds18b20', { temperature: +(16 + Math.sin(t / DAY * 2 * Math.PI) + Math.random() * 0.1).toFixed(1) }, true);
+  onMessage('esp32/sensor/temperature', { temperature: 13.5 }, true);
+  onMessage('esp32/sensor/humidity', { humidity: +(65 + Math.random() * 5).toFixed(0) }, true);
+  if (!connected) { $('#espDot').className = 'dot wait'; $('#espText').textContent = '데모 센서 작동 중'; }
+}
+
+/* ================== 메인 루프 & UI ================== */
+let planKey = '';
+function activeTab() { return ($('nav button.active') || {}).dataset.tab; }
+function renderAll(forcePlan) {
+  const t = now();
+  $('#clock').textContent = `${dayLabel(t)} ${hhmm(t)}${clock.speed > 1 ? ` ×${clock.speed}` : ''}`;
+  const tab = activeTab();
+  renderSafety(t);
+  if (tab === 'storm') renderStorm(t);
+  if (tab === 'learn' && !playMode) renderLearn();
+  const pk = ST.code + ymd(t) + Object.keys(tideCache[ST.code] || {}).length;
+  if (tab === 'plan' && (forcePlan || pk !== planKey)) { planKey = pk; renderPlan(); }
+  $('#outInfo').textContent = $('#outTarget').value === 'safety' ? (connected ? '· 전송 중' : '· 브로커 미연결') : '· 출력 대상이 아님';
+}
+function init() {
+  const sel = $('#station');
+  for (const s of STATIONS) { const o = document.createElement('option'); o.value = s.code; o.textContent = `${s.name} (${s.sea})`; sel.appendChild(o); }
+  sel.value = store.get('station', 'DT_0001'); ST = STATIONS.find(s => s.code === sel.value) || STATIONS[0];
+  sel.onchange = () => { ST = STATIONS.find(s => s.code === sel.value); store.set('station', ST.code); OBS = []; demo.lastObs = 0; $('#floodTh').value = defaultFlood(); renderAll(true); refreshApi(true); };
+  $('#brokerUrl').value = store.get('broker', 'ws://localhost:9001');
+  $('#btnConnect').onclick = connect;
+  // API 키
+  $('#apiKey').value = apiKey();
+  $('#btnKey').onclick = () => { const kb = $('#keyBar'); kb.style.display = kb.style.display === 'none' ? '' : 'none'; };
+  if (!apiKey()) $('#keyBar').style.display = '';
+  $('#btnShowKey').onclick = () => { const k = $('#apiKey'); k.type = k.type === 'password' ? 'text' : 'password'; };
+  $('#btnSaveKey').onclick = () => {
+    const k = $('#apiKey').value.trim(); if (k) store.set('key', k); else store.del('key');
+    tideCache = {}; store.set('cache', tideCache); OBS = []; apiState.err = '';
+    if (k) $('#keyBar').style.display = 'none';
+    refreshApi(true);
+  };
+  // 설정 저장
+  for (const id of ['safeBefore', 'safeAfter', 'evacAfter', 'soilTh', 'nightTh', 'riseTh', 'anomTol']) {
+    const el = $('#' + id); el.value = store.get('cfg.' + id, el.value); el.onchange = () => { store.set('cfg.' + id, el.value); renderAll(); };
+  }
+  $('#btnBase').onclick = () => { if (S.dist != null) { US.base = S.dist; store.set('usBase', S.dist); renderAll(); } };
+  $('#floodTh').value = defaultFlood(); $('#btnFloodDefault').onclick = () => { $('#floodTh').value = defaultFlood(); renderAll(); };
+  // 탭
+  $$('#tabs button').forEach(b => b.onclick = () => {
+    $$('#tabs button').forEach(x => x.classList.toggle('active', x === b));
+    $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab));
+    renderAll(true); if (b.dataset.tab === 'learn') renderLearn();
+  });
+  // 시간 (데모 전용)
+  $('#speed').onchange = () => setClock(now(), +$('#speed').value);
+  $$('[data-shift]').forEach(b => b.onclick = () => { setClock(now() + b.dataset.shift * 60e3); renderAll(); });
+  $('#btnNow').onclick = () => { $('#speed').value = '1'; setClock(Date.now(), 1); renderAll(); };
+  $('#demoMode').onchange = () => {
+    const on = $('#demoMode').checked;
+    $('#timeCtl').style.display = on ? '' : 'none';
+    OBS = []; demo.lastObs = 0;
+    if (!on) { $('#speed').value = '1'; setClock(Date.now(), 1); demo.typhoon = false; if (!connected) { $('#espDot').className = 'dot'; $('#espText').textContent = 'ESP32 ?'; } refreshApi(true); }
+    setApiPill(); renderAll(true);
+  };
+  $('#outTarget').onchange = () => {
+    lastOut = {};
+    if ($('#outTarget').value !== 'learn') pub('esp32/control/motor', 'OFF');
+    if ($('#outTarget').value === 'off') { pub('esp32/control/neopixel/clear', ''); pub('esp32/control/buzzer', 'OFF'); }
+    renderAll();
+  };
+  // 학습
+  $('#lAge').oninput = renderLearn; $('#lHour').oninput = renderLearn;
+  $('#playDay').onclick = () => { const s = !playMode; playMode = 'day'; if (s) playLoop(); };
+  $('#playMonth').onclick = () => { const s = !playMode; playMode = 'month'; if (s) playLoop(); };
+  $('#playStop').onclick = () => { playMode = null; renderLearn(); };
+  $('#lToday').onclick = () => { const t = now(); $('#lAge').value = moonAge(t).toFixed(1); const sh = ((t / H + ST.lng / 15) % 24 + 24) % 24; $('#lHour').value = sh.toFixed(2); renderLearn(); };
+  $('#lToday').click();
+  // 기타
+  $('#btnRequest').onclick = () => pub('esp32/control/request', '1');
+  $('#btnAllOff').onclick = () => { $('#outTarget').value = 'off'; $('#outTarget').onchange(); pub('esp32/control/motor', 'OFF'); };
+  $('#btnTyphoon').onclick = () => { demo.typhoon = true; };
+  $('#btnTyphoonStop').onclick = () => { demo.typhoon = false; };
+  window.addEventListener('resize', () => renderAll());
+  setInterval(() => { demoTick(); renderAll(); }, 1000);
+  setInterval(() => refreshApi(false), 2 * 60e3); // 실시간 관측 2분마다 갱신
+  setApiPill(); renderAll(true);
+  refreshApi(true);
+  connect();
+}
+init();
+</script>
+</body>
+</html>
